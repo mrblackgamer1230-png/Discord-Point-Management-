@@ -1,0 +1,50 @@
+import os
+import discord
+from discord.ext import commands
+import gspread
+from oauth2client.service_account import ServiceAccountCredentials
+
+intents = discord.Intents.default()
+bot = commands.Bot(command_prefix="/", intents=intents)
+
+# Google Sheets setup
+scope = ["https://spreadsheets.google.com/feeds","https://www.googleapis.com/auth/drive"]
+creds = ServiceAccountCredentials.from_json_keyfile_name("credentials.json", scope)
+client = gspread.authorize(creds)
+
+def get_sheet(tab_name=None):
+    if not tab_name:
+        tab_name = os.getenv("SHEET_NAME", "Sheet1")
+    return client.open_by_key(os.getenv("SPREADSHEET_ID")).worksheet(tab_name)
+
+def get_or_create_user_row(sheet, username):
+    names = sheet.col_values(1)
+    if username in names:
+        return names.index(username) + 1
+    # Add new user with 0 points
+    sheet.append_row([username, 0])
+    return len(names) + 1
+
+@bot.command()
+async def points(ctx, user: discord.Member, action, value: int, tab: str = None):
+    """
+    Command: /points @user add/decrease value [tab]
+    """
+    username = str(user)
+    sheet = get_sheet(tab)
+    row = get_or_create_user_row(sheet, username)
+    current = int(sheet.cell(row, 2).value)
+
+    if action.lower() == "add":
+        new_value = current + value
+    elif action.lower() == "decrease":
+        new_value = current - value
+    else:
+        await ctx.send("❌ Invalid action! Use: add / decrease")
+        return
+
+    sheet.update_cell(row, 2, new_value)
+    tab_name = tab if tab else os.getenv("SHEET_NAME", "Sheet1")
+    await ctx.send(f"✅ Updated {username} in **{tab_name}**: {current} ➜ {new_value}")
+
+bot.run(os.getenv("DISCORD_TOKEN"))
